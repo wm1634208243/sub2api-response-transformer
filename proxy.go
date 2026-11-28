@@ -300,7 +300,11 @@ func validateRequest(cfg *compiledConfig, stats *proxyStats, logger *slog.Logger
 		if cfg.EmitDebugHeader {
 			w.Header().Set("X-Request-Rejected", rule.Name)
 		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		contentType := "text/plain; charset=utf-8"
+		if json.Valid([]byte(rule.ResponseBody)) {
+			contentType = "application/json; charset=utf-8"
+		}
+		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(rule.DownstreamStatus)
 		_, _ = io.WriteString(w, rule.ResponseBody)
 		stats.rejectedRequests.Add(1)

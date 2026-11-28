@@ -286,6 +286,11 @@ func TestAdminPageReflectsAuthRequirement(t *testing.T) {
 	if !strings.Contains(withoutToken.Body.String(), "const authRequired = false;") {
 		t.Fatalf("admin page should allow direct load: %s", withoutToken.Body.String())
 	}
+	for _, expected := range []string{"请求拦截规则", "addRequestValidationRule", "response_body", "request_validation_rules"} {
+		if !strings.Contains(withoutToken.Body.String(), expected) {
+			t.Fatalf("admin page is missing request validation editor element %q", expected)
+		}
+	}
 }
 func TestProxyIntegration(t *testing.T) {
 	body := []byte(`{"code":400,"message":"invalid parameter","data":{"field":"model"}}`)
@@ -431,6 +436,63 @@ func TestRequestValidationAllowsValidOrMissingAspectRatio(t *testing.T) {
 	}
 	if stats.rejectedRequests.Load() != 0 {
 		t.Fatalf("rejected requests = %d, want 0", stats.rejectedRequests.Load())
+	}
+}
+
+func TestRequestValidationRejectsUnsupportedGemini25FlashImageSize(t *testing.T) {
+	upstreamCalls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+
+	responseBody := "status_code=400, model gemini-2.5-flash-image supports image_size 1K; requested 2K"
+	cfg, err := compileConfig(Config{
+		Upstream:            upstream.URL,
+		MaxInspectBodyBytes: 1024,
+		RequestValidationRules: []RequestValidationRule{{
+			Name:             "reject-gemini-2.5-flash-image-2k",
+			URLPathContains:  []string{"/models/gemini-2.5-flash-image:"},
+			Methods:          []string{http.MethodPost},
+			JSONPath:         "generationConfig.imageConfig.imageSize",
+			AllowedValues:    []string{"1K"},
+			DownstreamStatus: http.StatusBadRequest,
+			ResponseBody:     responseBody,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &configStore{}
+	store.Store(cfg)
+	stats := &proxyStats{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	server := httptest.NewServer(newHandler(store, newProxy(store, stats, logger), stats, t.TempDir()+"/config.json", logger))
+	defer server.Close()
+
+	resp, err := http.Post(server.URL+"/v1beta/models/gemini-2.5-flash-image:generateContent", "application/json", strings.NewReader(
+		`{"generationConfig":{"imageConfig":{"imageSize":"2K"}}}`,
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	if string(got) != responseBody {
+		t.Fatalf("body = %q, want %q", got, responseBody)
+	}
+	if contentType := resp.Header.Get("Content-Type"); contentType != "text/plain; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want text/plain", contentType)
+	}
+	if upstreamCalls != 0 {
+		t.Fatalf("upstream received %d request(s), want 0", upstreamCalls)
 	}
 }
 

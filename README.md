@@ -125,7 +125,7 @@ docker compose logs --tail=100 response-transformer
 
 ## 请求参数校验
 
-`request_validation_rules` 在请求转发到 Sub2API 前检查 JSON 标量字段。字段不存在且 `required` 为 `false` 时继续透传；字段存在但不在允许列表时，直接返回配置的状态码和 JSON Body。
+`request_validation_rules` 在请求转发到 Sub2API 前检查 JSON 标量字段。字段不存在且 `required` 为 `false` 时继续透传；字段存在但不在允许列表时，直接返回配置的状态码和 Body。Body 是合法 JSON 时使用 `application/json`，其他内容使用 `text/plain`。
 
 ```json
 "request_validation_rules": [
@@ -214,7 +214,7 @@ docker compose logs --tail=100 response-transformer
 http://SERVER_IP:8888/transformer/admin
 ```
 
-管理页可编辑全局配置和多条规则。保存成功后配置立即热加载；若修改 `listen`，需要重启容器才能让监听地址生效。
+管理页可编辑全局配置、上游响应转换规则和客户请求拦截规则。请求拦截规则可配置请求方法、URL 匹配条件、JSON 字段路径、允许值、状态码和响应内容。保存成功后配置立即热加载；若修改 `listen`，需要重启容器才能让监听地址生效。
 
 当 `admin_token` 非空时，管理页加载和保存配置时必须在顶部输入同一令牌。认证可通过 `X-Admin-Token`、`Authorization: Bearer <token>` 或 `?token=<token>` 传入。
 

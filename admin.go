@@ -221,6 +221,10 @@ const adminHTML = `<!doctype html>
       <div class="panel-body"><div id="rules"></div></div>
     </section>
     <section class="panel">
+      <div class="panel-header"><div><h3 class="panel-title">请求拦截规则</h3><div class="panel-note">检查客户请求体，命中后直接返回配置的状态码和内容，不转发到上游。</div></div><div class="actions"><button class="primary" type="button" onclick="addRequestValidationRule()">新增请求拦截规则</button></div></div>
+      <div class="panel-body"><div id="requestValidationRules"></div></div>
+    </section>
+    <section class="panel">
       <div class="panel-header"><h3 class="panel-title">当前配置 JSON</h3><span class="panel-note">保存前可在此核对</span></div>
       <div class="panel-body">
         <textarea id="jsonView" class="json-view" spellcheck="false"></textarea>
@@ -265,18 +269,25 @@ async function loadConfig() {
 function fillForm() {
   for (const key of ['listen','upstream','health_path','stats_path','admin_path','admin_token','max_inspect_body_bytes']) $(key).value = config[key] ?? '';
   $('preserve_host').value = String(!!config.preserve_host); $('emit_debug_header').value = String(!!config.emit_debug_header);
-  renderRules(); showJSON();
+  renderRules(); renderRequestValidationRules(); showJSON();
 }
 function readForm() {
   config = config || defaultConfig();
   config.listen = $('listen').value; config.upstream = $('upstream').value; config.health_path = $('health_path').value; config.stats_path = $('stats_path').value; config.admin_path = $('admin_path').value; config.admin_token = $('admin_token').value;
   config.max_inspect_body_bytes = Number($('max_inspect_body_bytes').value || 1048576); config.preserve_host = bool('preserve_host'); config.emit_debug_header = bool('emit_debug_header');
-  config.rules = [...document.querySelectorAll('.rule')].map(readRule); return config;
+  config.rules = [...document.querySelectorAll('.rule')].map(readRule);
+  config.request_validation_rules = [...document.querySelectorAll('.request-validation-rule')].map(readRequestValidationRule); return config;
 }
 function renderRules() {
   const target = $('rules'); target.innerHTML = '';
   if (!(config.rules || []).length) { target.innerHTML = '<div class="empty">尚未设置转换规则。新增规则后，代理才会改写匹配响应的状态码。</div>'; return; }
   config.rules.forEach((rule, index) => target.appendChild(ruleNode(rule, index)));
+}
+function renderRequestValidationRules() {
+  const target = $('requestValidationRules'); target.innerHTML = '';
+  const rules = config.request_validation_rules || [];
+  if (!rules.length) { target.innerHTML = '<div class="empty">尚未设置请求拦截规则。新增规则后，可按请求路径和 JSON 字段拦截客户请求。</div>'; return; }
+  rules.forEach((rule, index) => target.appendChild(requestValidationRuleNode(rule, index)));
 }
 function ruleNode(rule, index) {
   const div = document.createElement('section'); div.className = 'panel rule';
@@ -291,10 +302,26 @@ function ruleNode(rule, index) {
   div.querySelector('[data-remove-rule]').addEventListener('click', () => { const i = [...document.querySelectorAll('.rule')].indexOf(div); config.rules.splice(i, 1); renderRules(); showJSON(); });
   div.addEventListener('input', showJSON); div.addEventListener('change', showJSON); return div;
 }
+function requestValidationRuleNode(rule, index) {
+  const div = document.createElement('section'); div.className = 'panel request-validation-rule';
+  div.innerHTML = '<div class="panel-header"><div class="rule-meta"><span class="rule-index">REQUEST ' + String(index + 1).padStart(2, '0') + '</span><span class="panel-note">命中后不转发上游</span></div><button class="danger" type="button" data-remove-request-rule="1">删除规则</button></div><div class="panel-body"><div class="rule-grid">' +
+    field('名称', 'name', rule.name || '', 'input') + field('HTTP 方法，每行一个', 'methods', (rule.methods || ['POST']).join('\n'), 'textarea', 'POST') +
+    field('URL 前缀，每行一个', 'url_path_prefixes', (rule.url_path_prefixes || []).join('\n'), 'textarea') + field('URL 包含，每行一个', 'url_path_contains', (rule.url_path_contains || []).join('\n'), 'textarea') +
+    field('请求 JSON 路径', 'json_path', rule.json_path || '', 'input', 'generationConfig.imageConfig.imageSize') + field('允许值，每行一个', 'allowed_values', (rule.allowed_values || []).join('\n'), 'textarea') +
+    selectField('字段必填', 'required', !!rule.required) + selectField('忽略大小写', 'case_insensitive', !!rule.case_insensitive) +
+    field('拦截状态码', 'downstream_status', rule.downstream_status || 400, 'input', '', 'number') + field('拦截响应内容', 'response_body', rule.response_body || '', 'textarea', '', '', 'wide') +
+    '</div></div>';
+  div.querySelector('[data-k="required"]').value = String(!!rule.required);
+  div.querySelector('[data-k="case_insensitive"]').value = String(!!rule.case_insensitive);
+  div.querySelector('[data-remove-request-rule]').addEventListener('click', () => { const i = [...document.querySelectorAll('.request-validation-rule')].indexOf(div); config.request_validation_rules.splice(i, 1); renderRequestValidationRules(); showJSON(); });
+  div.addEventListener('input', showJSON); div.addEventListener('change', showJSON); return div;
+}
 function field(label, key, value, tag, placeholder, type, className) { const cls = className ? ' class="' + className + '"' : ''; const ph = placeholder ? ' placeholder="' + esc(placeholder) + '"' : ''; const ty = type ? ' type="' + type + '"' : ''; if (tag === 'textarea') return '<label' + cls + '>' + label + '<textarea data-k="' + key + '"' + ph + '>' + esc(value) + '</textarea></label>'; return '<label' + cls + '>' + label + '<input data-k="' + key + '" value="' + esc(value) + '"' + ph + ty + '></label>'; }
 function selectField(label, key, value) { return '<label>' + label + '<select data-k="' + key + '"><option value="false">否</option><option value="true">是</option></select></label>'; }
 function readRule(el) { const v = (k) => el.querySelector('[data-k="' + k + '"]').value; return {name:v('name'),url_path_prefixes:lines(v('url_path_prefixes')),url_path_contains:lines(v('url_path_contains')),upstream_statuses:csvNums(v('upstream_statuses')),json_paths:lines(v('json_paths')),values:lines(v('values')),message_paths:lines(v('message_paths')),message_contains:lines(v('message_contains')),body_contains:lines(v('body_contains')),case_insensitive:v('case_insensitive') === 'true',downstream_status:Number(v('downstream_status') || 500),response_template:v('response_template')}; }
+function readRequestValidationRule(el) { const v = (k) => el.querySelector('[data-k="' + k + '"]').value; return {name:v('name'),url_path_prefixes:lines(v('url_path_prefixes')),url_path_contains:lines(v('url_path_contains')),methods:lines(v('methods')),json_path:v('json_path'),allowed_values:lines(v('allowed_values')),required:v('required') === 'true',case_insensitive:v('case_insensitive') === 'true',downstream_status:Number(v('downstream_status') || 400),response_body:v('response_body')}; }
 function addRule() { config = readForm(); config.rules.push({name:'restore-451',url_path_prefixes:['/v1/','/v1beta/'],url_path_contains:[],upstream_statuses:[500],json_paths:['error.code'],values:['451'],message_paths:[],message_contains:[],body_contains:[],case_insensitive:false,downstream_status:451,response_template:''}); renderRules(); showJSON(); }
+function addRequestValidationRule() { config = readForm(); config.request_validation_rules.push({name:'reject-request-value',url_path_prefixes:[],url_path_contains:[],methods:['POST'],json_path:'',allowed_values:[],required:false,case_insensitive:false,downstream_status:400,response_body:''}); renderRequestValidationRules(); showJSON(); }
 function showJSON() { if (!config) return; $('jsonView').value = JSON.stringify(readForm(), null, 2); }
 async function saveJSONConfig() { let next; try { next = JSON.parse($('jsonView').value); } catch (err) { setStatus('JSON \u683c\u5f0f\u9519\u8bef\uff1a' + err.message, true); return; } if ($('token').value) localStorage.setItem('transformer_admin_token', $('token').value); setStatus('\u6b63\u5728\u4fdd\u5b58 JSON \u914d\u7f6e...', false); const res = await fetch(endpoint(), {method:'POST',headers:headers(),body:JSON.stringify(next)}); const text = await res.text(); if (!res.ok) { setStatus(text, true); return; } const result = JSON.parse(text); config = next; fillForm(); setStatus(result.listen_change_restart ? '\u5df2\u4fdd\u5b58\u3002\u76d1\u542c\u5730\u5740\u53d8\u66f4\u540e\u9700\u91cd\u542f\u670d\u52a1\u3002' : '\u5df2\u4fdd\u5b58\u5e76\u70ed\u52a0\u8f7d\u3002', false); }
 async function saveConfig() { if (!config) { await loadConfig(); return; } if ($('token').value) localStorage.setItem('transformer_admin_token', $('token').value); setStatus('正在保存配置...', false); const res = await fetch(endpoint(), {method:'POST',headers:headers(),body:JSON.stringify(readForm())}); const text = await res.text(); if (!res.ok) { setStatus(text, true); return; } const result = JSON.parse(text); setStatus(result.listen_change_restart ? '已保存。监听地址变更后需重启服务。' : '已保存并热加载。', false); }

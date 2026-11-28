@@ -185,10 +185,6 @@ func compileRequestValidationRule(rule RequestValidationRule) (compiledRequestVa
 	if strings.TrimSpace(rule.ResponseBody) == "" {
 		rule.ResponseBody = `{"error":{"code":400,"message":"request validation failed","status":"INVALID_ARGUMENT"}}`
 	}
-	if !json.Valid([]byte(rule.ResponseBody)) {
-		return compiledRequestValidationRule{}, fmt.Errorf("response_body must be valid JSON")
-	}
-
 	cr := compiledRequestValidationRule{
 		RequestValidationRule: rule,
 		methodSet:             make(map[string]struct{}, len(rule.Methods)),

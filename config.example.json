@@ -10,6 +10,18 @@
   "emit_debug_header": false,
   "request_validation_rules": [
     {
+      "name": "reject-gemini-2.5-flash-image-2k",
+      "url_path_prefixes": [],
+      "url_path_contains": ["/models/gemini-2.5-flash-image:"],
+      "methods": ["POST"],
+      "json_path": "generationConfig.imageConfig.imageSize",
+      "allowed_values": ["1K"],
+      "required": false,
+      "case_insensitive": false,
+      "downstream_status": 400,
+      "response_body": "status_code=400, model gemini-2.5-flash-image supports image_size 1K; requested 2K"
+    },
+    {
       "name": "validate-image-aspect-ratio",
       "url_path_prefixes": ["/v1beta/models"],
       "url_path_contains": [],
